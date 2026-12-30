@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cabinet: #1B1464;
+  --color-marquee: #FFD23F;
+  --color-coral: #FF5A5F;
+  --color-cyan: #3CE0D0;
+  --color-paper: #F5F3FF;
+}
+@theme inline {
+  --font-pixel: var(--f-pixel), monospace;
+  --font-body: var(--f-body), system-ui, sans-serif;
+}
+body { background: var(--color-cabinet); color: var(--color-paper); }
+:focus-visible { outline: 3px solid var(--color-cyan); outline-offset: 2px; }
