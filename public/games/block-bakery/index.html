@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Block Bakery</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0830}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+<canvas aria-label="Block Bakery game"></canvas>
+<script>
+const c = document.querySelector("canvas"), x = c.getContext("2d"), N = 8;
+const SHAPES = ["#", "##", "#|#", "###", "#|#|#", "##|##", "##|#.", "##|.#", "#.|##", ".#|##", "###|.#.", "####", "#|#|#|#"]
+  .map(s => s.split("|").flatMap((row, r) => [...row].flatMap((ch, col) => ch === "#" ? [[col, r]] : [])));
+const COLORS = ["#FFD23F", "#FF5A5F", "#3CE0D0", "#B48CFF"];
+let W, H, S, gx, gy, slots, grid, trays, pick, hover, score, over, best = 0;
+try { best = +localStorage.getItem("bb-best") || 0; } catch {}
+const any = a => a[Math.random() * a.length | 0];
+
+function deal() { trays = [0, 1, 2].map(() => ({ cells: any(SHAPES), color: any(COLORS) })); }
+function start() { grid = Array.from({ length: N }, () => Array(N).fill(null)); score = 0; over = false; pick = 0; hover = null; deal(); }
+function fits(t, cx, cy) {
+  return t.cells.every(([a, b]) => cx + a >= 0 && cx + a < N && cy + b >= 0 && cy + b < N && !grid[cy + b][cx + a]);
+}
+function canPlace(t) { return grid.some((row, y) => row.some((_, col) => fits(t, col, y))); }
+function origin(t, p) {
+  const w = Math.max(...t.cells.map(q => q[0])), h = Math.max(...t.cells.map(q => q[1]));
+  return [p[0] - Math.round(w / 2 - .1), p[1] - Math.round(h / 2 - .1)];
+}
+function place(p) {
+  const t = trays[pick];
+  if (!t) return;
+  const [cx, cy] = origin(t, p);
+  if (!fits(t, cx, cy)) return;
+  for (const [a, b] of t.cells) grid[cy + b][cx + a] = t.color;
+  score += t.cells.length;
+  const all = [...Array(N).keys()];
+  const rows = all.filter(y => grid[y].every(Boolean));
+  const cols = all.filter(col => grid.every(row => row[col]));
+  for (const y of rows) grid[y].fill(null);
+  for (const col of cols) for (const row of grid) row[col] = null;
+  score += (rows.length + cols.length) * 10;
+  trays[pick] = null;
+  if (trays.every(v => !v)) deal();
+  if (!trays[pick]) pick = trays.findIndex(Boolean);
+  if (!trays.some(v => v && canPlace(v))) {
+    over = true; best = Math.max(best, score);
+    try { localStorage.setItem("bb-best", best); } catch {}
+  }
+  draw();
+}
+
+function resize() {
+  const d = devicePixelRatio || 1;
+  W = c.clientWidth; H = c.clientHeight;
+  c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
+  const wide = W > H, top = 36;
+  S = wide ? Math.min((H - top - 10) / N, W * .65 / N) : Math.min((W - 16) / N, (H - top - 10) / (N + 3.2));
+  const side = S * 3, gw = S * N;
+  gx = wide ? (W - gw - side - 16) / 2 : (W - gw) / 2;
+  gy = top;
+  slots = [0, 1, 2].map(i => wide
+    ? { x: gx + gw + 16, y: gy + i * gw / 3, w: side, h: gw / 3 }
+    : { x: gx + i * gw / 3, y: gy + gw + 10, w: gw / 3, h: side });
+  draw();
+}
+function block(px, py, s, color) { x.fillStyle = color; x.fillRect(px + 1, py + 1, s - 2, s - 2); }
+function text(t, y, size, color) {
+  x.fillStyle = color; x.font = `bold ${size}px monospace`; x.textAlign = "center"; x.fillText(t, W / 2, y);
+}
+function draw() {
+  x.clearRect(0, 0, W, H);
+  text(`Score ${score}   Best ${best}`, 24, 17, "#F5F3FF");
+  grid.forEach((row, r) => row.forEach((v, col) => block(gx + col * S, gy + r * S, S, v || "#221a70")));
+  const t = trays[pick];
+  if (t && hover) {
+    const [cx, cy] = origin(t, hover);
+    if (fits(t, cx, cy)) for (const [a, b] of t.cells) block(gx + (cx + a) * S, gy + (cy + b) * S, S, "#F5F3FF");
+  }
+  slots.forEach((s, i) => {
+    x.lineWidth = 3; x.strokeStyle = i === pick ? "#3CE0D0" : "#3a3190";
+    x.strokeRect(s.x + 3, s.y + 3, s.w - 6, s.h - 6);
+    const v = trays[i];
+    if (!v) return;
+    const w = Math.max(...v.cells.map(q => q[0])) + 1, h = Math.max(...v.cells.map(q => q[1])) + 1;
+    const m = Math.min(s.w, s.h) / 5;
+    for (const [a, b] of v.cells) block(s.x + (s.w - w * m) / 2 + a * m, s.y + (s.h - h * m) / 2 + b * m, m, v.color);
+  });
+  if (over) {
+    x.fillStyle = "rgba(0,0,0,.85)"; x.fillRect(0, 0, W, H);
+    text("GAME OVER", H * .4, 30, "#3CE0D0");
+    text(`Score ${score}`, H * .5, 18, "#F5F3FF");
+    text("Tap to bake again", H * .62, 18, "#FFD23F");
+  }
+}
+function cell(e) {
+  const a = Math.floor((e.offsetX - gx) / S), b = Math.floor((e.offsetY - gy) / S);
+  return a >= 0 && a < N && b >= 0 && b < N ? [a, b] : null;
+}
+c.addEventListener("pointerdown", e => {
+  if (over) { start(); draw(); return; }
+  const i = slots.findIndex(s => e.offsetX >= s.x && e.offsetX <= s.x + s.w && e.offsetY >= s.y && e.offsetY <= s.y + s.h);
+  if (i >= 0 && trays[i]) pick = i;
+  hover = cell(e); draw();
+});
+c.addEventListener("pointermove", e => { if (!over) { hover = cell(e); draw(); } });
+c.addEventListener("pointerup", e => {
+  const p = cell(e);
+  if (p && hover && !over) place(p);
+  hover = null; draw();
+});
+c.addEventListener("pointercancel", () => { hover = null; draw(); });
+addEventListener("resize", resize);
+start(); resize();
+</script>
+</html>

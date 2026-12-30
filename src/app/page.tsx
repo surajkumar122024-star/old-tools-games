@@ -8,7 +8,7 @@ export default function Home() {
     <>
       <section className="rounded-3xl border-8 border-marquee bg-black px-5 py-12 text-center">
         <h1 className="font-pixel text-3xl font-bold text-cyan sm:text-5xl">Press start</h1>
-        <p className="mt-4">Retro-style browser games are on the way.</p>
+        <p className="mt-4">Play retro-style games right in your browser.</p>
         <Link href="/games" className="mt-6 inline-block rounded-lg bg-marquee px-6 py-3 font-bold text-cabinet">Browse games</Link>
       </section>
 
