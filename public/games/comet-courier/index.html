@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comet Courier</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0830}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+<canvas aria-label="Comet Courier game"></canvas>
+<script>
+const c = document.querySelector("canvas"), x = c.getContext("2d");
+let W, H, U, ship, rocks, station, score, lives, state = "start", safe = 0, timer = 0, target = null, last = 0, best = 0;
+const keys = {};
+try { best = +localStorage.getItem("cc-best") || 0; } catch {}
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function resize() {
+  const d = devicePixelRatio || 1;
+  W = c.clientWidth; H = c.clientHeight; U = Math.min(W, H) / 100;
+  c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
+  if (ship) { ship.x = Math.min(ship.x, W); ship.y = Math.min(ship.y, H); newStation(); }
+}
+function newStation() { station = { x: rand(.12, .88) * W, y: rand(.18, .55) * H }; }
+function start() {
+  ship = { x: W / 2, y: H * .85 }; rocks = []; score = 0; lives = 3; safe = 1.5; timer = 1; target = null;
+  newStation(); state = "play";
+}
+function text(t, y, size, color) {
+  x.fillStyle = color; x.font = `bold ${size}px monospace`; x.textAlign = "center"; x.fillText(t, W / 2, y);
+}
+function circle(px, py, r, color) { x.fillStyle = color; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); }
+
+function update(dt) {
+  const speed = 75 * U * dt;
+  let dx = !!keys.ArrowRight - !!keys.ArrowLeft, dy = !!keys.ArrowDown - !!keys.ArrowUp;
+  if (dx || dy) { const n = Math.hypot(dx, dy); ship.x += dx / n * speed; ship.y += dy / n * speed; }
+  else if (target) {
+    const ex = target.x - ship.x, ey = target.y - ship.y, n = Math.hypot(ex, ey);
+    if (n > 1) { const s = Math.min(n, speed); ship.x += ex / n * s; ship.y += ey / n * s; }
+  }
+  ship.x = Math.max(4 * U, Math.min(W - 4 * U, ship.x));
+  ship.y = Math.max(4 * U, Math.min(H - 4 * U, ship.y));
+
+  safe -= dt; timer -= dt;
+  if (timer <= 0) {
+    rocks.push({ x: rand(0, W), y: -10 * U, r: rand(3, 7) * U, vx: rand(-8, 8) * U, vy: rand(22, 34) * U + score * U });
+    timer = Math.max(.35, 1 - score * .05);
+  }
+  for (const r of rocks) {
+    r.x += r.vx * dt; r.y += r.vy * dt;
+    if (safe <= 0 && Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + 2.5 * U) {
+      lives--; safe = 1.5; r.y = H * 2;
+      if (!lives) {
+        state = "over"; best = Math.max(best, score);
+        try { localStorage.setItem("cc-best", best); } catch {}
+      }
+    }
+  }
+  rocks = rocks.filter(r => r.y < H + 10 * U);
+  if (Math.hypot(station.x - ship.x, station.y - ship.y) < 8 * U) { score++; newStation(); }
+}
+
+function draw() {
+  x.clearRect(0, 0, W, H);
+  for (let i = 0; i < 40; i++) circle((i * 97) % W, (i * 53 + last / 40) % H, 1, "#8884c8");
+  if (state === "play") {
+    circle(station.x, station.y, 6 * U, "#FFD23F");
+    circle(station.x, station.y, 3 * U, "#1B1464");
+    for (const r of rocks) circle(r.x, r.y, r.r, "#FF5A5F");
+    if (safe <= 0 || Math.floor(safe * 8) % 2) {
+      x.fillStyle = "#3CE0D0"; x.beginPath();
+      x.moveTo(ship.x, ship.y - 5 * U); x.lineTo(ship.x + 4 * U, ship.y + 4 * U); x.lineTo(ship.x - 4 * U, ship.y + 4 * U); x.fill();
+    }
+    text(`Parcels ${score}   Lives ${lives}`, 7 * U, 5 * U, "#F5F3FF");
+  } else {
+    text(state === "over" ? "GAME OVER" : "COMET COURIER", H * .35, 8 * U, "#3CE0D0");
+    text(state === "over" ? `Delivered: ${score}   Best: ${best}` : "Dodge rocks. Reach the gold station.", H * .5, 4.2 * U, "#F5F3FF");
+    text("Tap or press Space", H * .65, 5 * U, "#FFD23F");
+  }
+}
+
+function point(e) { target = { x: e.offsetX, y: e.offsetY - 10 * U }; }
+c.addEventListener("pointerdown", e => {
+  focus();
+  if (state !== "play") start(); else point(e);
+});
+c.addEventListener("pointermove", e => { if (state === "play" && e.buttons) point(e); });
+for (const n of ["pointerup", "pointercancel"]) c.addEventListener(n, () => target = null);
+addEventListener("keydown", e => {
+  if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault();
+  keys[e.key] = true;
+  if (e.key === " " && state !== "play") start();
+});
+addEventListener("keyup", e => keys[e.key] = false);
+addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+addEventListener("resize", resize);
+function loop(t) {
+  const dt = Math.min((t - last) / 1000, .05); last = t;
+  if (state === "play") update(dt);
+  draw(); requestAnimationFrame(loop);
+}
+resize(); requestAnimationFrame(loop);
+</script>
+</html>
