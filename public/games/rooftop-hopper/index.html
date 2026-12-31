@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rooftop Hopper</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0830}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+<canvas aria-label="Rooftop Hopper game"></canvas>
+<script>
+const c = document.querySelector("canvas"), x = c.getContext("2d");
+let W, H, U, roofs, y, vy, grounded, coyote, buffer, score, state = "start", last = 0, overAt = 0, best = 0;
+try { best = +localStorage.getItem("rh-best") || 0; } catch {}
+const rand = (a, b) => a + Math.random() * (b - a);
+const px = () => W * .2, size = () => 6 * U, rate = () => Math.min(1 + score * .015, 1.5);
+
+function resize() {
+  const d = devicePixelRatio || 1;
+  W = c.clientWidth; H = c.clientHeight; U = Math.min(W, H) / 100;
+  c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
+  reset(); state = "start";
+}
+function reset() {
+  score = 0; vy = 0; buffer = 0; coyote = 0; grounded = true;
+  roofs = [{ x: 0, w: px() + 70 * U, y: H * .68 }];
+  y = roofs[0].y; fill();
+}
+function fill() {
+  let r = roofs[roofs.length - 1];
+  while (r.x + r.w < W * 2) {
+    const next = {
+      x: r.x + r.w + rand(10, 22) * U * rate(),
+      w: rand(30, 55) * U * rate(),
+      y: Math.max(H * .55, Math.min(H * .78, r.y + rand(-8, 8) * U))
+    };
+    roofs.push(next); r = next;
+  }
+}
+function press() {
+  if (state === "play") { buffer = .12; return; }
+  if (performance.now() - overAt < 500) return;
+  reset(); state = "play";
+}
+function release() { if (state === "play" && vy < -35 * U) vy = -35 * U; }
+
+function update(dt) {
+  const move = 45 * U * rate() * dt, s = size();
+  for (const r of roofs) {
+    const before = r.x + r.w;
+    r.x -= move;
+    if (before >= px() && r.x + r.w < px()) score++;
+  }
+  roofs = roofs.filter(r => r.x + r.w > 0);
+  fill();
+  buffer -= dt; coyote -= dt;
+  if (buffer > 0 && (grounded || coyote > 0)) { vy = -75 * U; grounded = false; coyote = 0; buffer = 0; }
+  const prev = y;
+  vy += 200 * U * dt; y += vy * dt;
+  const under = roofs.find(r => px() + s > r.x && px() < r.x + r.w && prev <= r.y + 1 && y >= r.y);
+  if (under && vy >= 0) { y = under.y; vy = 0; grounded = true; }
+  else { if (grounded && vy >= 0) coyote = .1; grounded = false; }
+  if (y - s > H) {
+    state = "over"; overAt = performance.now(); best = Math.max(best, score);
+    try { localStorage.setItem("rh-best", best); } catch {}
+  }
+}
+function text(t, ty, px_, color) {
+  x.fillStyle = color; x.font = `bold ${px_}px monospace`; x.textAlign = "center"; x.fillText(t, W / 2, ty);
+}
+function draw() {
+  x.clearRect(0, 0, W, H);
+  x.fillStyle = "#FFD23F"; x.beginPath(); x.arc(W * .8, H * .2, 8 * U, 0, 7); x.fill();
+  for (const r of roofs) {
+    x.fillStyle = "#2b2185"; x.fillRect(r.x, r.y, r.w, H - r.y);
+    x.fillStyle = "#B48CFF"; x.fillRect(r.x, r.y, r.w, 2 * U);
+    x.fillStyle = "#FFD23F";
+    for (let wx = 5 * U; wx < r.w - 5 * U; wx += 10 * U) x.fillRect(r.x + wx, r.y + 8 * U, 3 * U, 4 * U);
+  }
+  const s = size();
+  x.fillStyle = "#3CE0D0"; x.fillRect(px(), y - s, s, s);
+  x.fillStyle = "#FF5A5F"; x.fillRect(px() - s * .3, y - s * .8, s * .3, s * .5);
+  if (state === "play") text(`Rooftops ${score}`, 24, 17, "#F5F3FF");
+  else {
+    x.fillStyle = "rgba(0,0,0,.75)"; x.fillRect(0, 0, W, H);
+    text(state === "over" ? "YOU FELL" : "ROOFTOP HOPPER", H * .35, 26, "#3CE0D0");
+    text(state === "over" ? `Rooftops ${score}   Best ${best}` : "Hold longer to jump farther", H * .5, 15, "#F5F3FF");
+    text("Tap or press Space", H * .66, 17, "#FFD23F");
+  }
+}
+c.addEventListener("pointerdown", () => { focus(); press(); });
+c.addEventListener("pointerup", release);
+c.addEventListener("pointercancel", release);
+addEventListener("keydown", e => {
+  if (e.key === " " || e.key === "ArrowUp") { e.preventDefault(); if (!e.repeat) press(); }
+});
+addEventListener("keyup", e => { if (e.key === " " || e.key === "ArrowUp") release(); });
+addEventListener("resize", resize);
+function loop(t) {
+  const dt = Math.min((t - last) / 1000, .033); last = t;
+  if (state === "play") update(dt);
+  draw(); requestAnimationFrame(loop);
+}
+resize(); requestAnimationFrame(loop);
+</script>
+</html>
