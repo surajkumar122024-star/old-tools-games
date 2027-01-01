@@ -8,6 +8,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b0830}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 </style>
 <canvas aria-label="Turbo Tiffin game"></canvas>
+<script src="/games/kit.js"></script>
 <script>
 const c = document.querySelector("canvas"), x = c.getContext("2d");
 const GOAL = 800, TIME = 50;
@@ -27,7 +28,7 @@ function action() {
   if (state === "won") level++; else level = 1;
   begin();
 }
-function move(n) { if (state === "play") pos = Math.max(0, Math.min(2, pos + n)); }
+function move(n) { if (state === "play") { pos = Math.max(0, Math.min(2, pos + n)); fx.play("tap"); } }
 
 function update(dt) {
   const rate = 1 + (level - 1) * .1, speed = H * .5 * rate, slow = safe > .6 ? .4 : 1;
@@ -43,13 +44,13 @@ function update(dt) {
   const py = H - ch - 16;
   for (const car of cars) {
     car.y += speed * dt * slow;
-    if (safe <= 0 && Math.abs(car.l - px) < .55 && Math.abs(car.y - py) < ch * .9) { safe = 1.5; time -= 3; car.y = H * 2; }
+    if (safe <= 0 && Math.abs(car.l - px) < .55 && Math.abs(car.y - py) < ch * .9) { safe = 1.5; time -= 3; fx.play("hit"); fx.shake(); fx.burst(left + (px + .5) * lane, py, "#FF5A5F"); car.y = H * 2; }
   }
   cars = cars.filter(car => car.y < H);
   if (dist >= GOAL) {
-    state = "won"; best = Math.max(best, level);
+    state = "won"; fx.play("good"); fx.burst(W / 2, H * .35, "#FFD23F"); best = Math.max(best, level);
     try { localStorage.setItem("tt-best", best); } catch {}
-  } else if (time <= 0) state = "lost";
+  } else if (time <= 0) { state = "lost"; fx.play("over"); }
 }
 function car(l, y, color) {
   const cx = left + (l + .5) * lane;
@@ -95,7 +96,7 @@ addEventListener("keydown", e => {
 addEventListener("resize", resize);
 function loop(t) {
   const dt = Math.min((t - last) / 1000, .05); last = t;
-  if (state === "play") update(dt);
+  if (state === "play" && !fx.paused) update(dt);
   draw(); requestAnimationFrame(loop);
 }
 resize(); requestAnimationFrame(loop);
