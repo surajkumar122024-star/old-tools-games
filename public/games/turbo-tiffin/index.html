@@ -15,14 +15,16 @@ const GOAL = 800, TIME = 50;
 let W, H, road, left, lane, cw, ch, state = "start", pos = 1, px = 1, cars = [], level = 1, dist = 0, time = TIME, gap = 0, safe = 0, scroll = 0, last = 0, best = 0;
 try { best = +localStorage.getItem("tt-best") || 0; } catch {}
 
+let coins = [], coin = 0, coinT = 1, turbo = 0;
+
 function resize() {
   const d = devicePixelRatio || 1;
   W = c.clientWidth; H = c.clientHeight;
   c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
-  road = Math.min(W - 16, H * .75); left = (W - road) / 2; lane = road / 3;
+  road = Math.min(W * .76, H * .75); left = (W - road) / 2; lane = road / 3;
   ch = Math.min(lane * 1.1, H * .14); cw = ch * .6;
 }
-function begin() { cars = []; dist = 0; time = TIME; gap = .5; safe = 0; pos = px = 1; state = "play"; }
+function begin() { cars = []; coins = []; coin = 0; coinT = 1; turbo = 0; dist = 0; time = TIME; gap = .5; safe = 0; pos = px = 1; state = "play"; }
 function action() {
   if (state === "play") return;
   if (state === "won") level++; else level = 1;
@@ -31,7 +33,7 @@ function action() {
 function move(n) { if (state === "play") { pos = Math.max(0, Math.min(2, pos + n)); fx.play("tap"); } }
 
 function update(dt) {
-  const rate = 1 + (level - 1) * .1, speed = H * .5 * rate, slow = safe > .6 ? .4 : 1;
+  const rate = 1 + (level - 1) * .1, speed = H * .5 * rate, slow = turbo > 0 ? 1.8 : safe > .6 ? .4 : 1;
   time -= dt; safe -= dt; gap -= dt * slow;
   dist += 20 * dt * slow; scroll += speed * dt * slow;
   px += (pos - px) * Math.min(1, dt * 14);
@@ -42,9 +44,22 @@ function update(dt) {
     gap = .95 / rate;
   }
   const py = H - ch - 16;
+  if (turbo > 0 && (turbo -= dt) <= 0) safe = .6;
+  coinT -= dt * slow;
+  if (coinT <= 0) { coins.push({ l: Math.random() * 3 | 0, y: -ch }); coinT = .6; }
+  coins = coins.filter(k => {
+    k.y += speed * dt * slow;
+    if (cars.some(v => v.l === k.l && Math.abs(v.y - k.y) < ch)) return false;
+    if (Math.abs(k.l - px) < .5 && Math.abs(k.y - py) < ch * .8) {
+      coin++; fx.play("tap");
+      if (coin % 5 === 0) { turbo = 3; fx.play("good"); }
+      return false;
+    }
+    return k.y < H;
+  });
   for (const car of cars) {
     car.y += speed * dt * slow;
-    if (safe <= 0 && Math.abs(car.l - px) < .55 && Math.abs(car.y - py) < ch * .9) { safe = 1.5; time -= 3; fx.play("hit"); fx.shake(); fx.burst(left + (px + .5) * lane, py, "#FF5A5F"); car.y = H * 2; }
+    if (turbo <= 0 && safe <= 0 && Math.abs(car.l - px) < .55 && Math.abs(car.y - py) < ch * .9) { safe = 1.5; time -= 3; fx.play("hit"); fx.shake(); fx.burst(left + (px + .5) * lane, py, "#FF5A5F"); car.y = H * 2; }
   }
   cars = cars.filter(car => car.y < H);
   if (dist >= GOAL) {
@@ -52,28 +67,62 @@ function update(dt) {
     try { localStorage.setItem("tt-best", best); } catch {}
   } else if (time <= 0) { state = "lost"; fx.play("over"); }
 }
+function box(color, bx, by, bw, bh, r) {
+  x.fillStyle = color; x.beginPath();
+  if (x.roundRect) x.roundRect(bx, by, bw, bh, r || 0); else x.rect(bx, by, bw, bh);
+  x.fill();
+}
 function car(l, y, color) {
-  const cx = left + (l + .5) * lane;
-  x.fillStyle = color; x.fillRect(cx - cw / 2, y, cw, ch);
-  x.fillStyle = "#0b0830"; x.fillRect(cx - cw * .35, y + ch * .2, cw * .7, ch * .2);
+  const cx = left + (l + .5) * lane, a = cx - cw / 2;
+  for (const wy of [.12, .66]) for (const wx of [-.1, .88]) box("#05041a", a + cw * wx, y + ch * wy, cw * .22, ch * .22, 3);
+  box(color, a, y, cw, ch, cw * .3);
+  box("#bfeaff", a + cw * .15, y + ch * .22, cw * .7, ch * .18, 4);
+  box("#0b0830", a + cw * .18, y + ch * .74, cw * .64, ch * .11, 3);
+  for (const wx of [.08, .7]) box("#FFF3B0", a + cw * wx, y + ch * .02, cw * .22, ch * .07, 2);
+}
+function scenery() {
+  const step = 90;
+  for (let k = Math.ceil((-step - scroll) / step); k * step + scroll < H; k++) {
+    const y = k * step + scroll;
+    for (const side of [0, 1]) {
+      const mid = side ? W - left / 2 : left / 2, size = Math.min(left * .7, 60);
+      if ((k + side) % 3) {
+        box("#6b4a2b", mid - size * .08, y + size * .5, size * .16, size * .4);
+        box("#2fae72", mid - size * .4, y, size * .8, size * .65, size * .35);
+      } else {
+        box("#3b2f99", mid - size / 2, y, size, step * .75, 3);
+        for (const wy of [10, 30, 50]) box("#FFD23F", mid - size * .25, y + wy, size * .18, 8);
+      }
+    }
+  }
 }
 function text(t, y, size, color) {
   x.fillStyle = color; x.font = `bold ${size}px monospace`; x.textAlign = "center"; x.fillText(t, W / 2, y);
 }
 function draw() {
   x.clearRect(0, 0, W, H);
+  scenery();
   x.fillStyle = "#221a70"; x.fillRect(left, 0, road, H);
   x.fillStyle = "#F5F3FF";
   for (let l = 1; l < 3; l++) for (let y = scroll % 60 - 60; y < H; y += 60) x.fillRect(left + l * lane - 2, y, 4, 30);
   if (state === "play") {
+    for (const k of coins) {
+      const cx = left + (k.l + .5) * lane;
+      box("#FFD23F", cx - cw * .25, k.y, cw * .5, cw * .5, cw * .25);
+      box("#b8860b", cx - cw * .05, k.y + cw * .1, cw * .1, cw * .3);
+    }
     for (const v of cars) car(v.l, v.y, v.color);
+    if (turbo > 0) {
+      for (const o of [-.28, .28]) box("#FF9F1C", left + (px + .5) * lane + cw * o - cw * .08, H - 16, cw * .16, 14, 4);
+      text("TURBO!", H * .3, 26, "#FFD23F");
+    }
     if (safe <= 0 || Math.floor(safe * 8) % 2) {
       const y = H - ch - 16;
       car(px, y, "#3CE0D0");
       x.fillStyle = "#FFD23F"; x.fillRect(left + (px + .5) * lane - cw * .25, y + ch * .55, cw * .5, ch * .3);
     }
     x.fillStyle = "rgba(0,0,0,.7)"; x.fillRect(0, 0, W, 34);
-    text(`Time ${Math.ceil(Math.max(0, time))}  Left ${Math.ceil(GOAL - dist)}m  Day ${level}`, 23, 15, "#F5F3FF");
+    text(`Time ${Math.ceil(Math.max(0, time))}  Left ${Math.ceil(GOAL - dist)}m  Coin ${coin}  Day ${level}`, 23, 15, "#F5F3FF");
   } else {
     x.fillStyle = "rgba(0,0,0,.8)"; x.fillRect(0, 0, W, H);
     text(state === "won" ? "DELIVERED!" : state === "lost" ? "LUNCH MISSED" : "TURBO TIFFIN", H * .35, 28, "#3CE0D0");

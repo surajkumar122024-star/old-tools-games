@@ -26,7 +26,7 @@ export const guides: Record<string, Guide> = {
     ],
   },
   "turbo-tiffin": {
-    scoring: "Cover 800 metres in 50 seconds to deliver the tiffin and move to the next day. Each crash takes 3 seconds off the clock and slows you briefly. Later days are faster and have more traffic.",
+    scoring: "Cover 800 metres in 50 seconds to deliver the tiffin and move to the next day. Each crash takes 3 seconds off the clock and slows you briefly. Later days are faster and have more traffic. Every fifth coin starts a three-second turbo, during which traffic cannot slow you down.",
     tips: [
       "Watch the top of the road, not your own car, so you can pick the open lane early.",
       "The middle lane is one move away from either side, which makes it a good place to wait.",
