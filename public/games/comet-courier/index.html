@@ -12,6 +12,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <script>
 const c = document.querySelector("canvas"), x = c.getContext("2d");
 let W, H, U, ship, rocks, station, score, lives, state = "start", safe = 0, timer = 0, target = null, last = 0, best = 0;
+let shield = false, item = null, itemT = 8, banner = 0;
 const keys = {};
 try { best = +localStorage.getItem("cc-best") || 0; } catch {}
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -25,7 +26,7 @@ function resize() {
 function newStation() { station = { x: rand(.12, .88) * W, y: rand(.18, .55) * H }; }
 function start() {
   ship = { x: W / 2, y: H * .85 }; rocks = []; score = 0; lives = 3; safe = 1.5; timer = 1; target = null;
-  newStation(); state = "play";
+  newStation(); shield = false; item = null; itemT = 8; banner = 1.5; state = "play";
 }
 function text(t, y, size, color) {
   x.fillStyle = color; x.font = `bold ${size}px monospace`; x.textAlign = "center"; x.fillText(t, W / 2, y);
@@ -43,14 +44,21 @@ function update(dt) {
   ship.x = Math.max(4 * U, Math.min(W - 4 * U, ship.x));
   ship.y = Math.max(4 * U, Math.min(H - 4 * U, ship.y));
 
-  safe -= dt; timer -= dt;
+  safe -= dt; timer -= dt; banner -= dt; itemT -= dt;
+  if (itemT <= 0 && !item) { item = { x: rand(.1, .9) * W, y: -5 * U }; itemT = 14; }
+  if (item) {
+    item.y += 20 * U * dt;
+    if (Math.hypot(item.x - ship.x, item.y - ship.y) < 7 * U) { shield = true; item = null; fx.play("good"); }
+    else if (item.y > H) item = null;
+  }
   if (timer <= 0) {
-    rocks.push({ x: rand(0, W), y: -10 * U, r: rand(3, 7) * U, vx: rand(-8, 8) * U, vy: rand(22, 34) * U + score * U });
+    rocks.push({ x: rand(0, W), y: -10 * U, r: rand(3, 7) * U, a: 0, spin: rand(-2, 2), shape: Array.from({ length: 9 }, () => rand(.75, 1.15)), vx: rand(-8, 8) * U, vy: rand(22, 34) * U + score * U });
     timer = Math.max(.35, 1 - score * .05);
   }
   for (const r of rocks) {
-    r.x += r.vx * dt; r.y += r.vy * dt;
+    r.a += r.spin * dt; r.x += r.vx * dt; r.y += r.vy * dt;
     if (safe <= 0 && Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + 2.5 * U) {
+      if (shield) { shield = false; safe = 1.5; r.y = H * 2; fx.play("hit"); fx.shake(); continue; }
       lives--; fx.play("hit"); fx.shake(); fx.burst(ship.x, ship.y, "#FF5A5F"); safe = 1.5; r.y = H * 2;
       if (!lives) {
         state = "over"; fx.play("over"); best = Math.max(best, score);
@@ -59,21 +67,38 @@ function update(dt) {
     }
   }
   rocks = rocks.filter(r => r.y < H + 10 * U);
-  if (Math.hypot(station.x - ship.x, station.y - ship.y) < 8 * U) { score++; fx.play("good"); fx.burst(station.x, station.y, "#FFD23F"); newStation(); }
+  if (Math.hypot(station.x - ship.x, station.y - ship.y) < 8 * U) { score++; if (score % 5 === 0) banner = 1.5; fx.play("good"); fx.burst(station.x, station.y, "#FFD23F"); newStation(); }
 }
 
+function poly(color, pts) {
+  x.fillStyle = color; x.beginPath();
+  for (const [a, b] of pts) x.lineTo(a, b);
+  x.fill();
+}
+function rock(r) {
+  poly("#FF5A5F", r.shape.map((k, i) => { const a = r.a + i * Math.PI * 2 / 9; return [r.x + Math.cos(a) * r.r * k, r.y + Math.sin(a) * r.r * k]; }));
+  circle(r.x + Math.cos(r.a) * r.r * .35, r.y + Math.sin(r.a) * r.r * .35, r.r * .22, "#b93a4a");
+}
+function drawShip() {
+  const X = ship.x, Y = ship.y;
+  poly("#FFD23F", [[X - 1.5 * U, Y + 3 * U], [X + 1.5 * U, Y + 3 * U], [X, Y + rand(6, 9) * U]]);
+  poly("#3CE0D0", [[X, Y - 6 * U], [X + 2 * U, Y - U], [X + 5 * U, Y + 4 * U], [X, Y + 2.5 * U], [X - 5 * U, Y + 4 * U], [X - 2 * U, Y - U]]);
+  circle(X, Y - U, 1.2 * U, "#1B1464");
+  if (shield) { x.strokeStyle = "#B48CFF"; x.lineWidth = 2; x.beginPath(); x.arc(X, Y, 7.5 * U, 0, 7); x.stroke(); }
+}
 function draw() {
   x.clearRect(0, 0, W, H);
   for (let i = 0; i < 40; i++) circle((i * 97) % W, (i * 53 + last / 40) % H, 1, "#8884c8");
   if (state === "play") {
     circle(station.x, station.y, 6 * U, "#FFD23F");
     circle(station.x, station.y, 3 * U, "#1B1464");
-    for (const r of rocks) circle(r.x, r.y, r.r, "#FF5A5F");
+    for (const r of rocks) rock(r);
+    if (item) { circle(item.x, item.y, 3.5 * U, "#B48CFF"); circle(item.x, item.y, 1.5 * U, "#F5F3FF"); }
     if (safe <= 0 || Math.floor(safe * 8) % 2) {
-      x.fillStyle = "#3CE0D0"; x.beginPath();
-      x.moveTo(ship.x, ship.y - 5 * U); x.lineTo(ship.x + 4 * U, ship.y + 4 * U); x.lineTo(ship.x - 4 * U, ship.y + 4 * U); x.fill();
+      drawShip();
     }
-    text(`Parcels ${score}   Lives ${lives}`, 7 * U, 5 * U, "#F5F3FF");
+    text(`Parcels ${score}   Lives ${lives}   Lv ${1 + (score / 5 | 0)}`, 7 * U, 5 * U, "#F5F3FF");
+    if (banner > 0) text(`LEVEL ${1 + (score / 5 | 0)}`, H * .45, 9 * U, "#FFD23F");
   } else {
     text(state === "over" ? "GAME OVER" : "COMET COURIER", H * .35, 8 * U, "#3CE0D0");
     text(state === "over" ? `Delivered: ${score}   Best: ${best}` : "Dodge rocks. Reach the gold station.", H * .5, 4.2 * U, "#F5F3FF");

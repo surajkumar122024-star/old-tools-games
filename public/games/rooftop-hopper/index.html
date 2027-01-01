@@ -72,15 +72,15 @@ function text(t, ty, px_, color) {
 function draw() {
   x.clearRect(0, 0, W, H);
   x.fillStyle = "#FFD23F"; x.beginPath(); x.arc(W * .8, H * .2, 8 * U, 0, 7); x.fill();
+  const s = size();
+  x.fillStyle = "#3CE0D0"; x.fillRect(px(), y - s, s, s);
+  x.fillStyle = "#FF5A5F"; x.fillRect(px() - s * .3, y - s * .8, s * .3, s * .5);
   for (const r of roofs) {
     x.fillStyle = "#2b2185"; x.fillRect(r.x, r.y, r.w, H - r.y);
     x.fillStyle = "#B48CFF"; x.fillRect(r.x, r.y, r.w, 2 * U);
     x.fillStyle = "#FFD23F";
     for (let wx = 5 * U; wx < r.w - 5 * U; wx += 10 * U) x.fillRect(r.x + wx, r.y + 8 * U, 3 * U, 4 * U);
   }
-  const s = size();
-  x.fillStyle = "#3CE0D0"; x.fillRect(px(), y - s, s, s);
-  x.fillStyle = "#FF5A5F"; x.fillRect(px() - s * .3, y - s * .8, s * .3, s * .5);
   if (state === "play") text(`Rooftops ${score}`, 24, 17, "#F5F3FF");
   else {
     x.fillStyle = "rgba(0,0,0,.75)"; x.fillRect(0, 0, W, H);
