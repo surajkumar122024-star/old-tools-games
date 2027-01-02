@@ -12,6 +12,8 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <script>
 const c = document.querySelector("canvas"), x = c.getContext("2d");
 let W, H, U, roofs, y, vy, grounded, coyote, buffer, score, state = "start", last = 0, overAt = 0, best = 0;
+let coins = 0, dist = 0, pops = [], newBest = false;
+const total = () => score + coins * 2;
 try { best = +localStorage.getItem("rh-best") || 0; } catch {}
 const rand = (a, b) => a + Math.random() * (b - a);
 const px = () => W * .2, size = () => 6 * U, rate = () => Math.min(1 + score * .015, 1.5);
@@ -23,7 +25,7 @@ function resize() {
   reset(); state = "start";
 }
 function reset() {
-  score = 0; vy = 0; buffer = 0; coyote = 0; grounded = true;
+  score = 0; coins = 0; dist = 0; pops = []; newBest = false; vy = 0; buffer = 0; coyote = 0; grounded = true;
   roofs = [{ x: 0, w: px() + 70 * U, y: H * .68 }];
   y = roofs[0].y; fill();
 }
@@ -35,6 +37,8 @@ function fill() {
       w: rand(30, 55) * U * rate(),
       y: Math.max(H * .55, Math.min(H * .78, r.y + rand(-8, 8) * U))
     };
+    // har chhat par kabhi-kabhi sikka
+    if (Math.random() < .6) next.coin = { dx: next.w * rand(.2, .8), h: rand(8, 22) * U };
     roofs.push(next); r = next;
   }
 }
@@ -47,11 +51,21 @@ function release() { if (state === "play" && vy < -35 * U) vy = -35 * U; }
 
 function update(dt) {
   const move = 45 * U * rate() * dt, s = size();
+  dist += move;
   for (const r of roofs) {
     const before = r.x + r.w;
     r.x -= move;
     if (before >= px() && r.x + r.w < px()) { score++; fx.play("tap"); }
   }
+  for (const r of roofs) {
+    if (!r.coin) continue;
+    const cx = r.x + r.coin.dx, cy = r.y - r.coin.h;
+    if (cx > px() - 2 * U && cx < px() + s + 2 * U && cy > y - s - 2 * U && cy < y + 2 * U) {
+      coins++; r.coin = null; fx.play("good"); pops.push({ x: cx, y: cy, life: .6 });
+    }
+  }
+  for (const p of pops) { p.life -= dt; p.y -= 20 * U * dt; p.x -= move; }
+  pops = pops.filter(p => p.life > 0);
   roofs = roofs.filter(r => r.x + r.w > 0);
   fill();
   buffer -= dt; coyote -= dt;
@@ -59,12 +73,35 @@ function update(dt) {
   const prev = y;
   vy += 200 * U * dt; y += vy * dt;
   const under = roofs.find(r => px() + s > r.x && px() < r.x + r.w && prev <= r.y + 1 && y >= r.y);
-  if (under && vy >= 0) { y = under.y; vy = 0; grounded = true; }
+  if (under && vy >= 0) { if (!grounded) dust(under.y); y = under.y; vy = 0; grounded = true; }
   else { if (grounded && vy >= 0) coyote = .1; grounded = false; }
   if (y - s > H) {
-    state = "over"; fx.play("over"); fx.shake(); overAt = performance.now(); best = Math.max(best, score);
+    state = "over"; fx.play("over"); fx.shake(); overAt = performance.now(); newBest = total() > best; best = Math.max(best, total());
     try { localStorage.setItem("rh-best", best); } catch {}
   }
+}
+function dust(at) {
+  const b = c.getBoundingClientRect();
+  fx.burst(b.left + px() + size() / 2, b.top + at - 4, "#B48CFF");
+}
+// door ki imaratein dheere chalti hain (parallax)
+function skyline(speed, base, width, color) {
+  const w = width * U, off = dist * speed;
+  x.fillStyle = color;
+  for (let i = Math.floor(off / w); i * w - off < W; i++) {
+    const h = (10 + Math.abs(Math.sin(i * 12.9898)) * 22) * U;
+    x.fillRect(i * w - off, H * base - h, w - U, H);
+  }
+}
+function runner(s) {
+  const a = px(), top = y - s, step = grounded && state === "play" ? Math.sin(dist / (4 * U)) : .6;
+  x.fillStyle = "#FF5A5F"; x.fillRect(a - s * .25, top + s * .3, s * .35, s * .4); // bag
+  x.fillStyle = "#3CE0D0"; x.fillRect(a + s * .1, top + s * .25, s * .75, s * .5);
+  x.fillStyle = "#F5F3FF"; x.fillRect(a + s * .3, top - s * .15, s * .55, s * .4); // sir
+  x.fillStyle = "#0b0830"; x.fillRect(a + s * .68, top - s * .03, s * .1, s * .1);
+  x.fillStyle = "#3CE0D0";
+  x.fillRect(a + s * (.35 + step * .25), top + s * .72, s * .18, s * .28);
+  x.fillRect(a + s * (.4 - step * .25), top + s * .72, s * .18, s * .28);
 }
 function text(t, ty, px_, color) {
   x.fillStyle = color; x.font = `bold ${px_}px monospace`; x.textAlign = "center"; x.fillText(t, W / 2, ty);
@@ -72,20 +109,30 @@ function text(t, ty, px_, color) {
 function draw() {
   x.clearRect(0, 0, W, H);
   x.fillStyle = "#FFD23F"; x.beginPath(); x.arc(W * .8, H * .2, 8 * U, 0, 7); x.fill();
+  x.fillStyle = "#F5F3FF";
+  for (let i = 0; i < 30; i++) x.fillRect(((i * 97.3 - dist * .02) % W + W) % W, (i * 53.7) % (H * .45), 2, 2);
+  skyline(.15, .72, 14, "#17114d");
+  skyline(.35, .82, 20, "#1f1868");
   const s = size();
-  x.fillStyle = "#3CE0D0"; x.fillRect(px(), y - s, s, s);
-  x.fillStyle = "#FF5A5F"; x.fillRect(px() - s * .3, y - s * .8, s * .3, s * .5);
   for (const r of roofs) {
     x.fillStyle = "#2b2185"; x.fillRect(r.x, r.y, r.w, H - r.y);
     x.fillStyle = "#B48CFF"; x.fillRect(r.x, r.y, r.w, 2 * U);
     x.fillStyle = "#FFD23F";
     for (let wx = 5 * U; wx < r.w - 5 * U; wx += 10 * U) x.fillRect(r.x + wx, r.y + 8 * U, 3 * U, 4 * U);
   }
-  if (state === "play") text(`Rooftops ${score}`, 24, 17, "#F5F3FF");
+  for (const r of roofs) {
+    if (!r.coin) continue;
+    x.fillStyle = "#FFD23F"; x.beginPath();
+    x.ellipse(r.x + r.coin.dx, r.y - r.coin.h, Math.max(.4, Math.abs(Math.cos(dist / (12 * U)))) * 2.2 * U, 2.2 * U, 0, 0, 7); x.fill();
+  }
+  runner(s);
+  for (const p of pops) { x.fillStyle = "#FFD23F"; x.font = `bold 16px monospace`; x.textAlign = "center"; x.fillText("+2", p.x, p.y); }
+  if (state === "play") text(`Score ${total()}   Best ${Math.max(best, total())}`, 24, 17, "#F5F3FF");
   else {
     x.fillStyle = "rgba(0,0,0,.75)"; x.fillRect(0, 0, W, H);
     text(state === "over" ? "YOU FELL" : "ROOFTOP HOPPER", H * .35, 26, "#3CE0D0");
-    text(state === "over" ? `Rooftops ${score}   Best ${best}` : "Hold longer to jump farther", H * .5, 15, "#F5F3FF");
+    text(state === "over" ? `Score ${total()}   Best ${best}` : "Hold longer to jump farther", H * .5, 15, "#F5F3FF");
+    if (state === "over" && newBest) text("NEW BEST!", H * .57, 18, "#FF5A5F");
     text("Tap or press Space", H * .66, 17, "#FFD23F");
   }
 }
