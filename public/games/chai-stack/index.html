@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chai Stack</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0830}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+<canvas aria-label="Chai Stack game"></canvas>
+<script src="/games/kit.js"></script>
+<script>
+const c = document.querySelector("canvas"), x = c.getContext("2d");
+let W, H, U, cups, cur, score, perfect, cam, state = "start", t = 0, last = 0, overAt = 0, best = 0, note = 0;
+try { best = +localStorage.getItem("cs-best") || 0; } catch {}
+// x positions: screen ke center se, cup width ke units mein
+const CH = () => 9 * U, CW = () => 14 * U, floor = () => H - 12 * U;
+
+function reset() { cups = []; score = 0; perfect = 0; cam = 0; note = 0; next(); }
+function next() { cur = { x: 0, y: 0, falling: false, vy: 0, phase: Math.random() * 7 }; cur.y = topY() - 35 * U; }
+function topY() { return floor() - cups.length * CH(); }
+// upar ki cups ka bojh har joint ke andar rehna chahiye, warna tower girta hai
+function lean() {
+  let worst = 0, sum = 0, n = 0;
+  for (let i = cups.length - 1; i >= 1; i--) {
+    sum += cups[i]; n++;
+    const d = sum / n - cups[i - 1];
+    if (Math.abs(d) > Math.abs(worst)) worst = d;
+  }
+  return worst;
+}
+function end() {
+  state = "over"; overAt = performance.now(); fx.play("over"); fx.shake();
+  best = Math.max(best, score);
+  try { localStorage.setItem("cs-best", best); } catch {}
+}
+function land() {
+  const under = cups.length ? cups[cups.length - 1] : cur.x;
+  let off = cur.x - under;
+  if (Math.abs(off) > .75) return false;
+  if (cups.length && Math.abs(off) < .12) {
+    cur.x = under; perfect++; note = 1; score += 1 + Math.min(perfect, 5); fx.play("good");
+    const b = c.getBoundingClientRect();
+    fx.burst(b.left + W / 2 + cur.x * CW(), b.top + topY() + cam, "#FFD23F");
+  } else { perfect = 0; score++; fx.play("tap"); }
+  cups.push(cur.x);
+  if (Math.abs(lean()) > .5) end(); else next();
+  return true;
+}
+function drop() {
+  if (state === "play") { if (!cur.falling) cur.falling = true; return; }
+  if (performance.now() - overAt < 600) return;
+  reset(); state = "play";
+}
+function update(dt) {
+  t += dt; note -= dt;
+  if (!cur.falling) {
+    const amp = Math.min(W / 2 / CW() - .6, 2.4);
+    cur.x = Math.sin(t * Math.min(1.8 + cups.length * .07, 3.8) + cur.phase) * amp;
+    cur.y = topY() - 35 * U;
+  } else {
+    cur.vy += 260 * U * dt; cur.y += cur.vy * dt;
+    const under = cups.length ? cups[cups.length - 1] : cur.x;
+    if (cur.y >= topY() && Math.abs(cur.x - under) <= .75 && !cur.missed) { if (!land()) cur.missed = true; }
+    else if (cur.y >= topY()) cur.missed = true;
+    if (cur.missed && cur.y + cam > H + CH()) end();
+  }
+  cam += (Math.max(0, H * .55 - topY()) - cam) * Math.min(1, dt * 5);
+}
+function cup(cx, y) {
+  const w = CW(), h = CH(), l = cx - w / 2;
+  x.fillStyle = "#3CE0D0"; x.beginPath();
+  x.moveTo(l, y - h); x.lineTo(l + w, y - h); x.lineTo(l + w * .82, y); x.lineTo(l + w * .18, y); x.fill();
+  x.fillStyle = "#C8763A"; x.fillRect(l + w * .05, y - h, w * .9, h * .22); // chai
+  x.fillStyle = "rgba(255,255,255,.35)"; x.fillRect(l + w * .22, y - h * .7, w * .08, h * .55);
+}
+function text(s, y, size, color) {
+  x.fillStyle = color; x.font = `bold ${size}px monospace`; x.textAlign = "center"; x.fillText(s, W / 2, y);
+}
+function draw() {
+  x.clearRect(0, 0, W, H);
+  x.save(); x.translate(0, cam);
+  x.fillStyle = "#B48CFF"; x.fillRect(W / 2 - CW() * 1.5, floor(), CW() * 3, 2 * U);
+  x.fillStyle = "#2b2185"; x.fillRect(W / 2 - CW() * 1.2, floor() + 2 * U, CW() * 2.4, H);
+  const sway = state === "play" ? Math.sin(t * 3) * lean() * 2 * U : 0;
+  cups.forEach((p, i) => cup(W / 2 + p * CW() + sway * i / cups.length, floor() - i * CH()));
+  if (state === "play") cup(W / 2 + cur.x * CW(), cur.y);
+  x.restore();
+  if (state === "play") {
+    text(`Score ${score}   Best ${Math.max(best, score)}`, 24, 17, "#F5F3FF");
+    // balance meter
+    const k = Math.min(1, Math.abs(lean()) / .5), m = Math.min(W * .5, 200);
+    x.fillStyle = "#221a70"; x.fillRect((W - m) / 2, 34, m, 6);
+    x.fillStyle = k > .65 ? "#FF5A5F" : "#FFD23F"; x.fillRect((W - m) / 2, 34, m * k, 6);
+    if (note > 0) text(`PERFECT x${perfect}`, H * .25, 20, "#FFD23F");
+  } else {
+    x.fillStyle = "rgba(0,0,0,.75)"; x.fillRect(0, 0, W, H);
+    text(state === "over" ? "CHAI SPILLED" : "CHAI STACK", H * .35, 28, "#3CE0D0");
+    text(state === "over" ? `Score ${score}   Best ${best}` : "Stack cups, keep the balance", H * .5, 15, "#F5F3FF");
+    text("Tap or press Space", H * .66, 17, "#FFD23F");
+  }
+}
+function resize() {
+  const d = devicePixelRatio || 1;
+  W = c.clientWidth; H = c.clientHeight; U = Math.min(W, H) / 100;
+  c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
+  reset(); state = "start";
+}
+c.addEventListener("pointerdown", () => { focus(); drop(); });
+addEventListener("keydown", e => { if (e.key === " " || e.key === "ArrowDown") { e.preventDefault(); if (!e.repeat) drop(); } });
+addEventListener("resize", resize);
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, .033); last = now;
+  if (state === "play" && !fx.paused) update(dt);
+  draw(); requestAnimationFrame(loop);
+}
+resize(); requestAnimationFrame(loop);
+</script>
+</html>

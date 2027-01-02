@@ -14,7 +14,7 @@ export const guides: Record<string, Guide> = {
     ],
   },
   "block-bakery": {
-    scoring: "Every square you place is worth 1 point. Each full row or column that bakes is worth 10 more. You get three new trays only after all three have been placed.",
+    scoring: "Every square you place is worth 1 point. A full row or column that bakes is worth 10 more, clearing several at once is worth much more, and clearing on back-to-back moves adds a combo bonus. You get three new trays only after all three have been placed.",
     tips: [
       "Keep a long straight gap free for the four-square bar.",
       "Look at all three trays before placing the first one. The order often decides whether the last one fits.",
@@ -38,7 +38,7 @@ export const guides: Record<string, Guide> = {
     ],
   },
   "rooftop-hopper": {
-    scoring: "You score 1 point for every building you leave behind. The run gets a little faster as your score rises, and ends when you fall between buildings.",
+    scoring: "You score 1 point for every building you leave behind and 2 for every coin. The run gets a little faster as you pass more buildings, and ends when you fall between buildings.",
     tips: [
       "Jump close to the edge to get the most distance.",
       "Hold the button for wide gaps and tap quickly for narrow ones.",
@@ -47,6 +47,18 @@ export const guides: Record<string, Guide> = {
     faq: [
       ["Is there a double jump?", "No. You can jump again only after landing."],
       ["Why did my jump come out short?", "Letting go early cuts the jump. Keep holding until you are over the gap."],
+    ],
+  },
+  "chai-stack": {
+    scoring: "Each cup that stays on the tower is worth 1 point. A cup dropped almost exactly on the one below is a perfect drop and earns a bonus that grows with each perfect drop in a row, up to 5 extra points.",
+    tips: [
+      "Watch the balance bar at the top. When it turns red, place the next cup back toward the other side.",
+      "The first cup can go anywhere, and it becomes the base of your tower.",
+      "Follow one full swing before dropping to get the timing.",
+    ],
+    faq: [
+      ["Why did my tower fall?", "Either the cup missed the one below, or the cups above a joint leaned too far to one side."],
+      ["Does it get harder?", "Yes. The cup swings faster as the tower grows."],
     ],
   },
 };
