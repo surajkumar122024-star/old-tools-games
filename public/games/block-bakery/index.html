@@ -15,11 +15,12 @@ const SHAPES = ["#", "##", "#|#", "###", "#|#|#", "##|##", "##|#.", "##|.#", "#.
   .map(s => s.split("|").flatMap((row, r) => [...row].flatMap((ch, col) => ch === "#" ? [[col, r]] : [])));
 const COLORS = ["#FFD23F", "#FF5A5F", "#3CE0D0", "#B48CFF"];
 let W, H, S, gx, gy, slots, grid, trays, pick, hover, score, over, best = 0;
+let drag = null, flashes = [], pops = [], combo = 0, overAt = 0;
 try { best = +localStorage.getItem("bb-best") || 0; } catch {}
 const any = a => a[Math.random() * a.length | 0];
 
 function deal() { trays = [0, 1, 2].map(() => ({ cells: any(SHAPES), color: any(COLORS) })); }
-function start() { grid = Array.from({ length: N }, () => Array(N).fill(null)); score = 0; over = false; pick = 0; hover = null; deal(); }
+function start() { grid = Array.from({ length: N }, () => Array(N).fill(null)); score = 0; over = false; combo = 0; flashes = []; pops = []; drag = null; pick = 0; hover = null; deal(); }
 function fits(t, cx, cy) {
   return t.cells.every(([a, b]) => cx + a >= 0 && cx + a < N && cy + b >= 0 && cy + b < N && !grid[cy + b][cx + a]);
 }
@@ -34,19 +35,28 @@ function place(p) {
   const [cx, cy] = origin(t, p);
   if (!fits(t, cx, cy)) return;
   for (const [a, b] of t.cells) grid[cy + b][cx + a] = t.color;
-  score += t.cells.length; fx.play("tap");
+  let gain = t.cells.length; fx.play("tap");
   const all = [...Array(N).keys()];
   const rows = all.filter(y => grid[y].every(Boolean));
   const cols = all.filter(col => grid.every(row => row[col]));
-  for (const y of rows) grid[y].fill(null);
-  for (const col of cols) for (const row of grid) row[col] = null;
-  score += (rows.length + cols.length) * 10;
-  if (rows.length + cols.length) { fx.play("good"); fx.burst(gx + S * N / 2, gy + S * N / 2, "#FFD23F"); fx.shake(); }
+  const lines = rows.length + cols.length;
+  const now = performance.now();
+  grid.forEach((row, r) => row.forEach((v, col) => {
+    if (v && (rows.includes(r) || cols.includes(col))) { flashes.push({ col, r, at: now }); row[col] = null; }
+  }));
+  // lagataar lines clear karne par combo bonus
+  combo = lines ? combo + 1 : 0;
+  if (lines) {
+    gain += lines * lines * 10 + (combo - 1) * 5;
+    fx.play("good"); fx.burst(gx + S * N / 2, gy + S * N / 2, "#FFD23F"); fx.shake();
+  }
+  score += gain;
+  pops.push({ t: (combo > 1 ? `COMBO x${combo}  ` : "") + `+${gain}`, at: now });
   trays[pick] = null;
   if (trays.every(v => !v)) deal();
   if (!trays[pick]) pick = trays.findIndex(Boolean);
   if (!trays.some(v => v && canPlace(v))) {
-    over = true; fx.play("over"); best = Math.max(best, score);
+    over = true; overAt = performance.now(); fx.play("over"); best = Math.max(best, score);
     try { localStorage.setItem("bb-best", best); } catch {}
   }
   draw();
@@ -56,7 +66,7 @@ function resize() {
   const d = devicePixelRatio || 1;
   W = c.clientWidth; H = c.clientHeight;
   c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
-  const wide = W > H, top = 36;
+  const wide = W > H, top = 80; // upar SND/pause buttons ki jagah
   S = wide ? Math.min((H - top - 10) / N, W * .65 / N) : Math.min((W - 16) / N, (H - top - 10) / (N + 3.2));
   const side = S * 3, gw = S * N;
   gx = wide ? (W - gw - side - 16) / 2 : (W - gw) / 2;
@@ -66,7 +76,13 @@ function resize() {
     : { x: gx + i * gw / 3, y: gy + gw + 10, w: gw / 3, h: side });
   draw();
 }
-function block(px, py, s, color) { x.fillStyle = color; x.fillRect(px + 1, py + 1, s - 2, s - 2); }
+function block(px, py, s, color) {
+  x.fillStyle = color; x.fillRect(px + 1, py + 1, s - 2, s - 2);
+  if (color === "#221a70") return;
+  const e = Math.max(2, s * .12);
+  x.fillStyle = "rgba(255,255,255,.35)"; x.fillRect(px + 1, py + 1, s - 2, e);
+  x.fillStyle = "rgba(0,0,0,.28)"; x.fillRect(px + 1, py + s - 1 - e, s - 2, e);
+}
 function text(t, y, size, color) {
   x.fillStyle = color; x.font = `bold ${size}px monospace`; x.textAlign = "center"; x.fillText(t, W / 2, y);
 }
@@ -76,9 +92,30 @@ function draw() {
   grid.forEach((row, r) => row.forEach((v, col) => block(gx + col * S, gy + r * S, S, v || "#221a70")));
   const t = trays[pick];
   if (t && hover) {
-    const [cx, cy] = origin(t, hover);
-    if (fits(t, cx, cy)) for (const [a, b] of t.cells) block(gx + (cx + a) * S, gy + (cy + b) * S, S, "#F5F3FF");
+    const [cx, cy] = origin(t, hover), ok = fits(t, cx, cy);
+    if (ok) {
+      // jo line bakegi use pehle hi chamkao
+      const filled = (col, r) => grid[r][col] || t.cells.some(([a, b]) => cx + a === col && cy + b === r);
+      const all = [...Array(N).keys()];
+      x.fillStyle = "rgba(255,210,63,.45)";
+      for (const r of all) if (all.every(col => filled(col, r))) x.fillRect(gx, gy + r * S, S * N, S);
+      for (const col of all) if (all.every(r => filled(col, r))) x.fillRect(gx + col * S, gy, S, S * N);
+    }
+    x.globalAlpha = ok ? .65 : .4;
+    for (const [a, b] of t.cells) {
+      const col = cx + a, r = cy + b;
+      if (col >= 0 && col < N && r >= 0 && r < N) block(gx + col * S, gy + r * S, S, ok ? t.color : "#FF2A2A");
+    }
+    x.globalAlpha = 1;
   }
+  const now = performance.now();
+  flashes = flashes.filter(f => now - f.at < 350);
+  for (const f of flashes) {
+    const k = 1 - (now - f.at) / 350;
+    x.globalAlpha = k;
+    x.fillStyle = "#FFF6C8"; x.fillRect(gx + (f.col + (1 - k) / 2) * S, gy + (f.r + (1 - k) / 2) * S, S * k, S * k);
+  }
+  x.globalAlpha = 1;
   slots.forEach((s, i) => {
     x.lineWidth = 3; x.strokeStyle = i === pick ? "#3CE0D0" : "#3a3190";
     x.strokeRect(s.x + 3, s.y + 3, s.w - 6, s.h - 6);
@@ -86,8 +123,15 @@ function draw() {
     if (!v) return;
     const w = Math.max(...v.cells.map(q => q[0])) + 1, h = Math.max(...v.cells.map(q => q[1])) + 1;
     const m = Math.min(s.w, s.h) / 5;
+    x.globalAlpha = canPlace(v) ? 1 : .3; // fit na hone wali tray dhundhli
     for (const [a, b] of v.cells) block(s.x + (s.w - w * m) / 2 + a * m, s.y + (s.h - h * m) / 2 + b * m, m, v.color);
+    x.globalAlpha = 1;
   });
+  pops = pops.filter(p => now - p.at < 800);
+  for (const p of pops) {
+    const k = (now - p.at) / 800;
+    x.globalAlpha = 1 - k; text(p.t, gy + S * N / 2 - k * 40, 22, "#FFD23F"); x.globalAlpha = 1;
+  }
   if (over) {
     x.fillStyle = "rgba(0,0,0,.85)"; x.fillRect(0, 0, W, H);
     text("GAME OVER", H * .4, 30, "#3CE0D0");
@@ -99,20 +143,33 @@ function cell(e) {
   const a = Math.floor((e.offsetX - gx) / S), b = Math.floor((e.offsetY - gy) / S);
   return a >= 0 && a < N && b >= 0 && b < N ? [a, b] : null;
 }
+// touch par piece ungli ke upar dikhta hai, taaki chhupe nahi
+function aim(e) {
+  const lift = drag && e.pointerType === "touch" ? S * 2 : 0;
+  return cell({ offsetX: e.offsetX, offsetY: e.offsetY - lift });
+}
 c.addEventListener("pointerdown", e => {
-  if (over) { start(); draw(); return; }
+  if (over) { if (performance.now() - overAt > 600) start(); return; }
   const i = slots.findIndex(s => e.offsetX >= s.x && e.offsetX <= s.x + s.w && e.offsetY >= s.y && e.offsetY <= s.y + s.h);
-  if (i >= 0 && trays[i]) pick = i;
-  hover = cell(e); draw();
+  if (i >= 0) {
+    if (trays[i]) { pick = i; drag = { x: e.offsetX, y: e.offsetY, moved: false }; }
+    hover = null; return;
+  }
+  hover = cell(e);
 });
-c.addEventListener("pointermove", e => { if (!over) { hover = cell(e); draw(); } });
+c.addEventListener("pointermove", e => {
+  if (over) return;
+  if (drag && Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) > 10) drag.moved = true;
+  hover = drag && !drag.moved ? null : aim(e);
+});
 c.addEventListener("pointerup", e => {
-  const p = cell(e);
-  if (p && hover && !over) place(p);
-  hover = null; draw();
+  const p = drag && !drag.moved ? null : aim(e);
+  if (p && !over) place(p);
+  drag = null; hover = null;
 });
-c.addEventListener("pointercancel", () => { hover = null; draw(); });
+c.addEventListener("pointercancel", () => { drag = null; hover = null; });
 addEventListener("resize", resize);
 start(); resize();
+(function loop() { draw(); requestAnimationFrame(loop); })();
 </script>
 </html>
