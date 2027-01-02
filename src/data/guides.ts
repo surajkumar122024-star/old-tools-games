@@ -61,4 +61,16 @@ export const guides: Record<string, Guide> = {
       ["Does it get harder?", "Yes. The cup swings faster as the tower grows."],
     ],
   },
+  "auto-parking": {
+    scoring: "Each parked rickshaw is worth 100 points, plus 5 points for every second left under 40 seconds. There are five yards; after the last one they repeat with a smaller parking box.",
+    tips: [
+      "Go slowly near walls. A very gentle touch does not cost a life.",
+      "Reversing turns the nose the opposite way, which helps in tight corners.",
+      "Line up straight before you enter the box.",
+    ],
+    faq: [
+      ["Why is my rickshaw not counted as parked?", "All of it must be inside the box and it must be standing still for a moment."],
+      ["Can I play on a phone?", "Yes. Hold the arrow buttons; you can press a direction and steering together."],
+    ],
+  },
 };

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auto Parking</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0830;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+<canvas aria-label="Auto Parking game"></canvas>
+<script src="/games/kit.js"></script>
+<script>
+const c = document.querySelector("canvas"), x = c.getContext("2d");
+// maidan 100x100 ka; rect = [x, y, w, h]
+const LEVELS = [
+  { start: [50, 85], bay: [50, 18], walls: [[32, 8, 9, 20], [59, 8, 9, 20]] },
+  { start: [20, 82], bay: [80, 18], walls: [[0, 48, 62, 5], [63, 8, 7, 18]] },
+  { start: [15, 85], bay: [18, 18], walls: [[0, 62, 65, 5], [35, 32, 65, 5]] },
+  { start: [15, 85], bay: [50, 50], walls: [[34, 40, 8, 20], [58, 40, 8, 20], [34, 28, 32, 5]] },
+  { start: [13, 82], bay: [85, 80], walls: [[30, 27, 5, 73], [62, 0, 5, 68]] }
+];
+let W, H, S, ox, oy, pads, car, level, score, lives, time, hold, safe, state = "start", last = 0, overAt = 0, best = 0;
+const held = {}, keys = {};
+try { best = +localStorage.getItem("ap-best") || 0; } catch {}
+const map = () => LEVELS[(level - 1) % LEVELS.length];
+const bay = () => { const k = Math.min(Math.floor((level - 1) / LEVELS.length), 3) * .5, [bx, by] = map().bay; return [bx - 6 + k / 2, by - 9 + k, 12 - k, 18 - k * 2]; };
+
+function place() { const [sx, sy] = map().start; car = { x: sx, y: sy, a: -Math.PI / 2, v: 0 }; time = 0; hold = 0; safe = 0; }
+function start() { level = 1; score = 0; lives = 3; place(); state = "play"; }
+function points(p) {
+  const co = Math.cos(p.a), si = Math.sin(p.a);
+  return [[6, -3.5], [6, 0], [6, 3.5], [0, -3.5], [0, 3.5], [-6, -3.5], [-6, 0], [-6, 3.5]].map(([f, s]) => [p.x + f * co - s * si, p.y + f * si + s * co]);
+}
+const inside = ([px, py], [rx, ry, w, h]) => px >= rx && px <= rx + w && py >= ry && py <= ry + h;
+const crashed = p => points(p).some(q => !inside(q, [0, 0, 100, 100]) || map().walls.some(w => inside(q, w)));
+function over() {
+  state = "over"; overAt = performance.now(); best = Math.max(best, score); fx.play("over");
+  try { localStorage.setItem("ap-best", best); } catch {}
+}
+function input(name) { return keys[name] || Object.values(held).includes(name); }
+function update(dt) {
+  time += dt; safe -= dt;
+  const gas = (input("up") ? 1 : 0) - (input("down") ? 1 : 0), steer = (input("right") ? 1 : 0) - (input("left") ? 1 : 0);
+  if (gas) car.v += gas * 30 * dt; else car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), 35 * dt);
+  car.v = Math.max(-14, Math.min(22, car.v));
+  const a = car.a + car.v * Math.tan(steer * .6) / 8 * dt;
+  const next = { x: car.x + Math.cos(a) * car.v * dt, y: car.y + Math.sin(a) * car.v * dt, a, v: car.v };
+  if (crashed(next)) {
+    if (safe <= 0 && Math.abs(car.v) > 2) {
+      lives--; safe = 1; fx.play("hit"); fx.shake();
+      if (!lives) over();
+    }
+    car.v *= -.35;
+  } else car = next;
+  const parked = points(car).every(q => inside(q, bay())) && Math.abs(car.v) < 1;
+  hold = parked ? hold + dt : 0;
+  if (hold > .7) {
+    score += 100 + Math.max(0, Math.round(40 - time)) * 5; level++; fx.play("good");
+    const r = c.getBoundingClientRect();
+    fx.burst(r.left + ox + car.x * S, r.top + oy + car.y * S, "#FFD23F");
+    place();
+  }
+}
+function text(t, tx, ty, size, color) { x.fillStyle = color; x.font = `bold ${size}px monospace`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(t, tx, ty); }
+function box([rx, ry, w, h], color) { x.fillStyle = color; x.fillRect(rx, ry, w, h); }
+function draw() {
+  x.clearRect(0, 0, W, H);
+  if (state !== "start") {
+    x.save(); x.translate(ox, oy); x.scale(S, S);
+    box([0, 0, 100, 100], "#17114d");
+    const b = bay();
+    box(b, hold > 0 ? "rgba(60,224,208,.45)" : "rgba(255,210,63,.18)");
+    x.strokeStyle = "#FFD23F"; x.lineWidth = .8; x.setLineDash([2, 1.5]); x.strokeRect(...b); x.setLineDash([]);
+    for (const w of map().walls) { box(w, "#B48CFF"); box([w[0] + .8, w[1] + .8, w[2] - 1.6, w[3] - 1.6], "#2b2185"); }
+    x.translate(car.x, car.y); x.rotate(car.a);
+    box([-5.5, -4.3, 3, 1.4], "#000"); box([-5.5, 2.9, 3, 1.4], "#000"); box([3, -.7, 3.2, 1.4], "#000"); // pahiye
+    x.fillStyle = safe > 0 ? "#FF5A5F" : "#3CE0D0"; x.beginPath(); x.moveTo(-6, -3.5); x.lineTo(2, -3.5); x.lineTo(6, -1.5); x.lineTo(6, 1.5); x.lineTo(2, 3.5); x.lineTo(-6, 3.5); x.fill();
+    box([-5, -3, 6.5, 6], "#FFD23F"); box([2, -2.4, 1.6, 4.8], "#0b0830");
+    x.restore();
+    text(`Level ${level}   Lives ${lives}`, W / 2, 18, 15, "#F5F3FF");
+    text(`Score ${score}`, W / 2, 38, 15, "#FFD23F");
+    for (const p of pads) {
+      box([p.x, p.y, p.w, p.h], input(p.name) ? "#3CE0D0" : "#1B1464");
+      text(p.label, p.x + p.w / 2, p.y + p.h / 2, 22, input(p.name) ? "#0b0830" : "#F5F3FF");
+    }
+  }
+  if (state !== "play") {
+    box([0, 0, W, H], "rgba(0,0,0,.82)");
+    text(state === "over" ? "GAME OVER" : "AUTO PARKING", W / 2, H * .3, 28, "#3CE0D0");
+    text(state === "over" ? `Score ${score}   Best ${best}` : "Park inside the yellow box", W / 2, H * .45, 15, "#F5F3FF");
+    text("Arrows or on-screen buttons", W / 2, H * .55, 13, "#B48CFF");
+    text("Tap or press Space", W / 2, H * .7, 17, "#FFD23F");
+  }
+}
+function resize() {
+  const d = devicePixelRatio || 1;
+  W = c.clientWidth; H = c.clientHeight; c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
+  const wide = W > H, b = Math.min(64, (W - 40) / 4.4);
+  // chaudi screen par buttons side mein, phone par neeche
+  S = (wide ? Math.min(H - 60, W - 4 * b - 50) : Math.min(W - 12, H - 90 - b)) / 100;
+  ox = (W - S * 100) / 2; oy = wide ? 52 : 80;
+  const y = wide ? H - b - 10 : Math.min(H - b - 8, oy + S * 100 + 12);
+  pads = [["left", "\u25C0", 8], ["right", "\u25B6", b + 14], ["down", "\u25BC", W - 2 * b - 14], ["up", "\u25B2", W - b - 8]]
+    .map(([name, label, px]) => ({ name, label, x: px, y, w: b, h: b }));
+}
+const padAt = e => pads.find(p => e.offsetX >= p.x && e.offsetX <= p.x + p.w && e.offsetY >= p.y && e.offsetY <= p.y + p.h)?.name;
+function begin() { if (state !== "play" && performance.now() - overAt > 600) start(); }
+c.addEventListener("pointerdown", e => { focus(); if (state !== "play") begin(); else held[e.pointerId] = padAt(e); });
+c.addEventListener("pointermove", e => { if (e.pointerId in held) held[e.pointerId] = padAt(e); });
+for (const n of ["pointerup", "pointercancel"]) c.addEventListener(n, e => delete held[e.pointerId]);
+const KEY = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+addEventListener("keydown", e => {
+  if (KEY[e.key]) { e.preventDefault(); keys[KEY[e.key]] = true; }
+  if (e.key === " ") { e.preventDefault(); begin(); }
+});
+addEventListener("keyup", e => { delete keys[KEY[e.key]]; });
+addEventListener("blur", () => { for (const k in keys) delete keys[k]; });
+addEventListener("resize", resize);
+function loop(t) {
+  const dt = Math.min((t - last) / 1000, .033); last = t;
+  if (state === "play" && !fx.paused) update(dt);
+  draw(); requestAnimationFrame(loop);
+}
+resize(); requestAnimationFrame(loop);
+</script>
+</html>
