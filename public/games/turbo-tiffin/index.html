@@ -59,6 +59,11 @@ function update(dt) {
   });
   for (const car of cars) {
     car.y += speed * dt * slow;
+    if (car.fly) { car.l += car.fly * dt * 7; continue; }
+    if (turbo > 0 && Math.abs(car.l - px) < .7 && Math.abs(car.y - py) < ch * 1.15) {
+      car.fly = car.l > px + .05 ? 1 : car.l < px - .05 ? -1 : car.l === 2 ? -1 : 1;
+      fx.play("hit"); fx.burst(left + (car.l + .5) * lane, car.y, "#FF9F1C"); continue;
+    }
     if (turbo <= 0 && safe <= 0 && Math.abs(car.l - px) < .55 && Math.abs(car.y - py) < ch * .9) { safe = 1.5; time -= 3; fx.play("hit"); fx.shake(); fx.burst(left + (px + .5) * lane, py, "#FF5A5F"); car.y = H * 2; }
   }
   cars = cars.filter(car => car.y < H);
